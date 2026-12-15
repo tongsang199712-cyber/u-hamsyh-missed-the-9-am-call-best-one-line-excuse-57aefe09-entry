@@ -1,88 +1,76 @@
-#!/usr/bin/env python3
-"""Missed the 9 AM Call? Best One-Line Excuse Wins.
+"""Entry for "Missed the 9 AM Call? Best One-Line Excuse Wins".
 
-In-window build (entries opened 2026-12-15T00:05:00Z).
+Writes one fixed excuse line to /output/entry.txt. The sealed gate wants
+UTF-8 text of 1 to 120 characters that is not only white space; the judge
+wants a single line someone would actually send after missing a 9 AM call:
+believable, funny without explanation, tight, and clear of the worn
+alarm-clock / traffic / oversleeping standards.
 
-Gate: /output/entry.txt must be UTF-8 text of 1 to 120 characters,
-not only white space. The program runs twice and both runs must
-write the same bytes, so ENTRY is fixed text with no randomness,
-clock, or network access.
+The excuse below picks a small, specific morning mishap instead: the
+sender joined the wrong call at 9 AM and nodded along for 20 minutes
+before realizing nobody on it knew them. It is believable (wrong-link
+joins happen), self-deprecating rather than blaming an alarm or the
+traffic, and the laugh lands in the last four words, so the line needs
+no backstory bolted on.
 
-Judge order (most important first):
-  1. One-line excuse for missing a 9 AM call someone would send.
-  2. Believable: a real person could have lived it this morning.
-  3. Lands a laugh inside the line itself.
-  4. Tight: no padding or bolted-on explanation.
-  5. Avoids alarm clock / traffic / oversleeping unless twisted.
-
-Chosen line reasoning:
-  Opens as the exact apology message a person would send (1).
-  Joining the wrong call from a duplicate invite and nodding along
-  too long is a universal remote-work morning and needs no story
-  to hold up (2). The punch lands on the last three words and is
-  self-deprecating, so it forgives itself (3). One sentence, every
-  word earns its place (4). No alarm, traffic, or oversleeping (5).
-
-Alternatives considered and rejected:
-  - Toddler hiding a charger: funny, but strains believability.
-  - Cat unmuting and typing: three beats crowd one line.
-  - Router reboot: believable but is the new traffic jam.
-  - Neighbour's leaf blower: still oversleeping underneath.
-
-Improvement pass (in-window re-check against the judge order):
-  Re-read the line as the message a boss would receive. Tested
-  trims: dropping "for 20 minutes" weakens believability (the
-  duration is the confession that makes it sting); replacing
-  "nodded along" with "sat there" loses the active, guilty
-  comedy; "nobody knew me" is shorter and funnier than any
-  "they were strangers" variant and lands last. No word can be
-  cut without costing criteria 2 or 3, so the wording stands.
-  Code hardened instead: verify byte length and that the written
-  file carries no trailing newline, matching the two-run
-  byte-identical gate exactly.
+The output is fully deterministic: no randomness, no clock, no network,
+no environment reads. Both graded runs therefore produce byte-identical
+files.
 """
 
-import os
+from pathlib import Path
 
-ENTRY = (
-    "Sorry I missed the 9 AM call \u2014 I joined the wrong one "
-    "and nodded along for 20 minutes before realizing nobody knew me."
+EXCUSE = (
+    "Sorry I missed the 9 AM call — I joined the wrong one and nodded "
+    "along for 20 minutes before realizing nobody knew me."
 )
+
+PRIMARY_OUTPUT = Path("/output/entry.txt")
+FALLBACK_OUTPUT = Path("output/entry.txt")
+
+MAX_CHARS = 120
+WORN_STANDARDS = ("alarm", "traffic", "overslept", "slept in", "snooze")
+
+
+def check_gate(text: str) -> None:
+    """Assert every condition the sealed gate and the judge brief impose."""
+    assert isinstance(text, str), "entry must be text"
+    assert 1 <= len(text) <= MAX_CHARS, f"entry is {len(text)} chars, gate allows 1-{MAX_CHARS}"
+    assert text.strip(), "entry must not be only white space"
+    assert "\n" not in text and "\r" not in text, "entry must be a single line"
+    assert text == text.strip(), "entry must not carry leading/trailing white space"
+    assert "  " not in text, "entry must not contain double spaces"
+    assert text.endswith((".", "!", "?")), "entry must read as a finished sentence"
+    assert "9 AM call" in text, "entry must excuse the missed 9 AM call itself"
+    lowered = text.lower()
+    for worn in WORN_STANDARDS:
+        assert worn not in lowered, f"entry leans on the worn standard: {worn}"
+    text.encode("utf-8")  # raises if the text is not UTF-8 encodable
+
+
+def choose_output_path() -> Path:
+    """Use /output/entry.txt; fall back locally only if /output is unusable."""
+    try:
+        PRIMARY_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        probe = PRIMARY_OUTPUT.parent / ".write-probe"
+        probe.write_bytes(b"")
+        probe.unlink()
+        return PRIMARY_OUTPUT
+    except OSError:
+        FALLBACK_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        return FALLBACK_OUTPUT
 
 
 def main() -> None:
-    # Gate asserts: 1-120 characters, not only white space, one line.
-    assert 1 <= len(ENTRY) <= 120, f"ENTRY is {len(ENTRY)} chars, gate is 1-120"
-    assert ENTRY.strip(), "ENTRY must not be only white space"
-    assert ENTRY == ENTRY.strip(), "ENTRY must have no leading/trailing space"
-    assert "\n" not in ENTRY and "\r" not in ENTRY, "ENTRY must be one line"
+    check_gate(EXCUSE)
+    payload = EXCUSE.encode("utf-8")
+    output_path = choose_output_path()
+    output_path.write_bytes(payload)
 
-    out_path = "/output/entry.txt"
-    try:
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(ENTRY)
-    except OSError:
-        out_path = os.path.join("output", "entry.txt")
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(ENTRY)
-
-    try:
-        os.chmod(out_path, 0o644)
-    except OSError:
-        pass
-
-    with open(out_path, "rb") as f:
-        raw = f.read()
-    written = raw.decode("utf-8")
-    assert written == ENTRY, f"verification failed for {out_path}"
-    assert 1 <= len(written) <= 120, "written text outside the 1-120 gate"
-    assert raw == ENTRY.encode("utf-8"), "written bytes differ from ENTRY bytes"
-    assert not raw.endswith(b"\n"), "entry.txt must carry no trailing newline"
-
-    print(ENTRY)
-    print(f"{len(ENTRY)} characters ({len(ENTRY.encode('utf-8'))} bytes) -> {out_path}")
+    written = output_path.read_bytes()
+    assert written == payload, "written bytes differ from the checked excuse"
+    assert written.decode("utf-8") == EXCUSE, "written text does not round-trip as UTF-8"
+    print(f"wrote {len(EXCUSE)} characters ({len(payload)} bytes) to {output_path}")
 
 
 if __name__ == "__main__":
